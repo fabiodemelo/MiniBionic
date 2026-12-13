@@ -90,6 +90,13 @@ jobs:
               -F draft=true -F prerelease=false \
               -f body="Mini Bionic $VERSION for Windows and Linux. Unsigned Windows installers: see the README for the SmartScreen step." \
               --jq .id)
+          else
+            # A rebuild replaces the draft's files; a published release is never touched.
+            DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .draft)
+            if [ "$DRAFT" != "true" ]; then echo "$TAG is already published"; exit 1; fi
+            for ASSET in $(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[].id'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET"
+            done
           fi
           echo "Release $TAG: $ID"
           echo "id=$ID" >> "$GITHUB_OUTPUT"
