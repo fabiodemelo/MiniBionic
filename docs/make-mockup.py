@@ -3,6 +3,7 @@ menu bar of a drawn MacBook Pro-style laptop.
 
 Run after `MiniBionic --screenshots docs/screenshots`:
     python3 docs/make-mockup.py
+    python3 docs/make-mockup.py --transparent   # for dark web pages
 """
 from pathlib import Path
 
@@ -124,8 +125,9 @@ def draw_screen(screen):
     d.polygon([(icon_center - 18, py + 1), (icon_center + 18, py + 1), (icon_center, py - 16)], fill=(255, 255, 255))
 
 
-def main():
-    canvas = gradient(CANVAS, [(246, 247, 250), (238, 241, 247), (235, 238, 244), (228, 232, 240)]).convert("RGBA")
+def main(transparent=False):
+    canvas = (Image.new("RGBA", CANVAS, (0, 0, 0, 0)) if transparent else
+              gradient(CANVAS, [(246, 247, 250), (238, 241, 247), (235, 238, 244), (228, 232, 240)]).convert("RGBA"))
     x0, y0, x1, y1 = LID
 
     # Lid with a black bezel and an aluminum edge.
@@ -148,9 +150,11 @@ def main():
     d.rectangle((base[0] + 30, base[1], base[2] - 30, base[1] + 14), fill=(214, 217, 223))
     d.rounded_rectangle((CANVAS[0] // 2 - 170, base[1], CANVAS[0] // 2 + 170, base[1] + 16), 10, fill=(170, 174, 182))
 
-    canvas.convert("RGB").save(OUT, optimize=True)
-    print(f"wrote {OUT}")
+    out = SHOTS / "macbook-transparent.png" if transparent else OUT
+    (canvas if transparent else canvas.convert("RGB")).save(out, optimize=True)
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(transparent="--transparent" in sys.argv)
