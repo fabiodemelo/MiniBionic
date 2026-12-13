@@ -22,6 +22,7 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 360)
+        .background(Color.white)
         .task { await store.refresh() }
     }
 }
@@ -159,15 +160,19 @@ struct UpdateBar: View {
 }
 
 struct FooterView: View {
+    private static let releasesURL = URL(string: "https://github.com/\(Release.repository)/releases")!
+
     var body: some View {
-        HStack {
-            Spacer()
+        VStack(spacing: 2) {
             Link(destination: URL(string: "https://www.demelos.com")!) {
                 Text("Powered by ") + Text("demelos LLC").bold()
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
-            Spacer()
+            Link("Version \(Updater.currentVersion.description)", destination: Self.releasesURL)
+                .font(.caption2.monospacedDigit())
+                .help("See all releases")
         }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
     }
 }

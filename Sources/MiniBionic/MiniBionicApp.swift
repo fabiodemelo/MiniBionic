@@ -46,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.setAccessibilityLabel("Mini Bionic")
 
         popover.behavior = .transient
+        // Always a white panel, even in dark mode.
+        popover.appearance = NSAppearance(named: .aqua)
         popover.contentViewController = NSHostingController(rootView: PanelView(store: store, updater: updater))
 
         updater.start()
@@ -98,6 +100,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return frames[min(frames.count - 1, Int(position * Double(frames.count)))]
     }
 
+    /// Replaces the popover's see-through gray material with solid white, arrow included.
+    private var popoverBackground: NSView?
+
+    private func paintPopoverBackground() {
+        guard popoverBackground == nil,
+              let frameView = popover.contentViewController?.view.window?.contentView?.superview else { return }
+        let background = SolidBackgroundView(frame: frameView.bounds)
+        background.autoresizingMask = [.width, .height]
+        frameView.addSubview(background, positioned: .below, relativeTo: nil)
+        popoverBackground = background
+    }
+
     @objc private func togglePanel() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
@@ -105,7 +119,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
+            paintPopoverBackground()
             Task { await store.refresh() }
         }
+    }
+}
+
+/// Fills the popover, arrow included, with solid white.
+final class SolidBackgroundView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.white.cgColor
     }
 }
