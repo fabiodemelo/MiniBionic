@@ -176,7 +176,9 @@ jobs:
         run: |
           curl -fsSL -o bionic.deb "https://lmstudio.ai/download/bionic/latest/linux/x64?format=deb"
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb imagemagick ./bionic.deb $(find build -name '*.deb') >/dev/null
+          DEB=$(find "$PWD/build" -name '*.deb' | head -1)
+          echo "Mini Bionic package: $DEB"
+          sudo apt-get install -y -qq xvfb imagemagick ./bionic.deb "$DEB" >/dev/null
           dpkg -L mini-bionic | grep -E 'bin/|\.desktop$'
       - name: Run them
         run: |

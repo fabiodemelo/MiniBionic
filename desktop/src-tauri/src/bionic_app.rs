@@ -25,15 +25,13 @@ pub struct Snapshot {
     pub launch_path: Option<PathBuf>,
 }
 
+/// Scans the process list for Bionic. Only Bionic's own processes get their memory
+/// and launch details read, so a refresh stays cheap.
 pub fn snapshot(system: &mut System) -> Snapshot {
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_memory()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_environ(UpdateKind::OnlyIfNotSet),
-    );
+    let names = ProcessRefreshKind::nothing();
+    #[cfg(not(windows))]
+    let names = names.with_exe(UpdateKind::OnlyIfNotSet);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, names);
     let processes = system.processes();
     let is_bionic_pid = |pid: &Pid| processes.get(pid).is_some_and(is_bionic);
     let roots: Vec<u32> = processes
@@ -41,24 +39,41 @@ pub fn snapshot(system: &mut System) -> Snapshot {
         .filter(|(_, p)| is_bionic(p) && !p.parent().is_some_and(|parent| is_bionic_pid(&parent)))
         .map(|(pid, _)| pid.as_u32())
         .collect();
+    if roots.is_empty() {
+        return Snapshot {
+            roots,
+            tree: Vec::new(),
+            tree_bytes: 0,
+            launch_path: None,
+        };
+    }
     let table: Vec<(u32, u32)> = processes
         .iter()
         .filter_map(|(pid, p)| Some((pid.as_u32(), p.parent()?.as_u32())))
         .collect();
-    let tree = if roots.is_empty() {
-        Vec::new()
-    } else {
-        descendants(&roots, &table)
-    };
-    let tree_bytes = tree
+    let tree = descendants(&roots, &table);
+
+    let tree_pids: Vec<Pid> = tree.iter().map(|pid| Pid::from_u32(*pid)).collect();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&tree_pids),
+        false,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    let root_pid = [Pid::from_u32(roots[0])];
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&root_pid),
+        false,
+        ProcessRefreshKind::nothing()
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_environ(UpdateKind::OnlyIfNotSet),
+    );
+    let processes = system.processes();
+    let tree_bytes = tree_pids
         .iter()
-        .filter_map(|pid| processes.get(&Pid::from_u32(*pid)))
+        .filter_map(|pid| processes.get(pid))
         .map(Process::memory)
         .sum();
-    let launch_path = roots
-        .first()
-        .and_then(|pid| processes.get(&Pid::from_u32(*pid)))
-        .and_then(launch_path_of);
+    let launch_path = processes.get(&root_pid[0]).and_then(launch_path_of);
     Snapshot {
         roots,
         tree,

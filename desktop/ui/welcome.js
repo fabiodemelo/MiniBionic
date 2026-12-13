@@ -16,8 +16,9 @@ function welcomeItems(s) {
   const found = s.hasRefreshed;
   const bionic = !found ? "Finding Bionic"
     : s.healthy ? "Bionic is running" : "Bionic isn't running yet: the pulse check will start it";
-  const models = s.onDisk.length === 0 ? "Reading your models"
-    : `Found ${Format.plural(s.onDisk.length, "model")} on this computer`;
+  let models = "Reading your models";
+  if (s.onDisk.length > 0) models = `Found ${Format.plural(s.onDisk.length, "model")} on this computer`;
+  else if (found && s.healthy) models = "No chat models yet: download one in Bionic";
   const pulse = s.pulseEnabled ? `Pulse check on, every ${s.pulseMinutes} min` : "Pulse check off";
   const steps = [
     [info.isUpdate ? `Installed version ${info.version}` : "Installed", true],
