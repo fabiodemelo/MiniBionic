@@ -1,0 +1,16 @@
+{
+  "name": "mini-bionic-desktop",
+  "private": true,
+  "version": "1.2.0",
+  "description": "Mini Bionic for Windows and Linux",
+  "license": "MIT",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
