@@ -10,11 +10,28 @@ final class Updater {
     enum Phase: Equatable {
         case idle
         case available(String)
-        case working(String)
+        case working(Stage)
         case failed(String)
     }
 
+    /// The steps of an install, in order.
+    enum Stage: Int, CaseIterable {
+        case downloading, verifying, installing, reopening
+
+        var label: String {
+            switch self {
+            case .downloading: "Downloading"
+            case .verifying: "Checking signature"
+            case .installing: "Installing"
+            case .reopening: "Reopening"
+            }
+        }
+    }
+
     private(set) var phase: Phase = .idle
+    /// Called when an install starts, so the app can show its progress window.
+    var onInstallStart: (() -> Void)?
+    private static let reopenPause: Duration = .milliseconds(900)
     private(set) var release: Release?
     private var timer: Task<Void, Never>?
 
@@ -58,19 +75,24 @@ final class Updater {
     func installNow() async {
         guard let release, let dmgURL = release.dmgURL else { return }
         do {
-            phase = .working("Downloading \(release.version)…")
+            onInstallStart?()
+            phase = .working(.downloading)
             let (download, _) = try await URLSession.shared.download(from: dmgURL)
-            phase = .working("Checking signature…")
+            phase = .working(.verifying)
             let newApp = try await Self.stage(dmg: download)
-            phase = .working("Installing…")
+            phase = .working(.installing)
             try Self.swap(in: newApp)
             ActivityLog.write("updated to \(release.version)")
+            phase = .working(.reopening)
+            try? await Task.sleep(for: Self.reopenPause)
             Self.relaunch()
         } catch {
             phase = .failed("Update failed: \(error.localizedDescription)")
             ActivityLog.write("update failed: \(error)")
         }
     }
+
+    var targetVersion: String? { release?.version.description }
 
     func dismissFailure() { phase = release.map { .available($0.version.description) } ?? .idle }
 

@@ -1,12 +1,16 @@
 import AppKit
 import SwiftUI
 
+/// Starts a menu-bar-only app: no windows, no Dock icon, no Settings window.
 @main
-struct MiniBionicApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+enum MiniBionicMain {
+    @MainActor private static let delegate = AppDelegate()
 
-    var body: some Scene {
-        Settings { EmptyView() }
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.delegate = delegate
+        app.run()
     }
 }
 
@@ -18,10 +22,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var animation: Timer?
+    private let installer = InstallerWindow()
     private let started = Date()
 
     private static let framesPerSecond = 15.0
     private static let spinnerFrames = 12
+
+    /// Opening the app again (Finder, Spotlight, after an update) shows the panel, not a window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if statusItem != nil, !popover.isShown { togglePanel() }
+        return false
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let folder = Snapshot.folder {
@@ -50,8 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.appearance = NSAppearance(named: .aqua)
         popover.contentViewController = NSHostingController(rootView: PanelView(store: store, updater: updater))
 
+        updater.onInstallStart = { [weak self] in self?.showInstaller(.updating) }
         updater.start()
         drawIcon()
+        if InstallerWindow.isNewVersion { showInstaller(.welcome) }
         animation = Timer.scheduledTimer(withTimeInterval: 1 / Self.framesPerSecond, repeats: true) { _ in
             MainActor.assumeIsolated { self.drawIcon() }
         }
@@ -110,6 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         background.autoresizingMask = [.width, .height]
         frameView.addSubview(background, positioned: .below, relativeTo: nil)
         popoverBackground = background
+    }
+
+    private func showInstaller(_ mode: InstallerWindow.Mode) {
+        popover.performClose(nil)
+        installer.show(mode, store: store, updater: updater) { [weak self] in
+            self?.togglePanel()
+        }
     }
 
     @objc private func togglePanel() {

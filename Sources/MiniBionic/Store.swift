@@ -18,6 +18,8 @@ final class Store {
     private(set) var busyKeys: Set<String> = []
     private(set) var message: String?
     private(set) var restarting = false
+    /// True once the first refresh has finished.
+    private(set) var hasRefreshed = false
 
     var pulseEnabled: Bool { didSet { save(); schedulePulse() } }
     var pulseMinutes: Int { didSet { save(); schedulePulse() } }
@@ -83,6 +85,7 @@ final class Store {
         }
         let client = self.client
         stats = await Task.detached { client.todaysStats() }.value
+        hasRefreshed = true
     }
 
     // MARK: - Pulse

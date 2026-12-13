@@ -16,13 +16,15 @@ A small macOS menu bar app that keeps [Bionic](https://lmstudio.ai) (LM Studio) 
   - restarts it after 2 failed checks in a row, at most once every 3 minutes
   - reloads pinned models
   - logs every restart to `~/Library/Logs/MiniBionic.log`
-- **Updates:** when a newer release is published here, an "Update available" bar appears at the bottom of the panel. **Update now** downloads it, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it.
+- **Updates:** when a newer release is published here, an "Update available" bar appears at the bottom of the panel. **Update now** shows each step (download, signature check, install, reopen) in a progress window. It downloads the update, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it.
 
 ## Install
 
 1. Download the latest `MiniBionic-<version>.dmg` from [Releases](https://github.com/fabiodemelo/MiniBionic/releases/latest).
 2. Open it and drag **Mini Bionic** into **Applications**.
-3. Open it. Its icon appears in the menu bar.
+3. Open it. A welcome window checks that Bionic is running and finds your models, then the icon waits in the menu bar.
+
+![Welcome window](welcome-preview.png)
 
 Requires macOS 14 or later and Bionic (LM Studio) with its `lms` command at `~/.lmstudio/bin/lms`.
 

@@ -27,6 +27,13 @@ enum Snapshot {
             try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("panel.png"))
         }
 
+        let welcome = NSHostingView(rootView: InstallerView(mode: .welcome, store: store, updater: updater,
+                                                            isUpdate: true, done: {}, openPanel: {}, revealAll: true))
+        welcome.frame.size = welcome.fittingSize
+        if let rep = welcome.bitmapImageRepForCachingDisplay(in: welcome.bounds) {
+            welcome.cacheDisplay(in: welcome.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("welcome.png"))
+        }
         AppIconArt.write(to: folder.appendingPathComponent("AppIcon-1024.png"))
         let working = StatusIcon.image(color: IconPalette.lightBlue, spinnerAngle: -0.6)
         if let tiff = working.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {

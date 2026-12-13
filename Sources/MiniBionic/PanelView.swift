@@ -136,10 +136,10 @@ struct UpdateBar: View {
                     .tint(.green)
                     .controlSize(.small)
             }
-        case .working(let step):
+        case .working(let stage):
             bar {
                 ProgressView().controlSize(.small)
-                Text(step).font(.caption)
+                Text("\(stage.label)…").font(.caption)
                 Spacer()
             }
         case .failed(let reason):
