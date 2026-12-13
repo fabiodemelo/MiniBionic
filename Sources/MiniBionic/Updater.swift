@@ -92,7 +92,9 @@ final class Updater {
         }
     }
 
-    var targetVersion: String? { release?.version.description }
+    var targetVersion: String? { release?.version.description ?? pretendTarget }
+    /// Screenshot mode only.
+    var pretendTarget: String?
 
     func dismissFailure() { phase = release.map { .available($0.version.description) } ?? .idle }
 
@@ -172,4 +174,6 @@ final class Updater {
 extension Updater {
     /// Snapshot mode only: shows the update bar without a real release.
     func pretendAvailable(_ version: String) { phase = .available(version) }
+    func pretendWorking(_ stage: Stage, to version: String) { pretendTarget = version; phase = .working(stage) }
+    func pretendIdle() { phase = .idle }
 }

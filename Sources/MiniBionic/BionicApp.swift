@@ -10,13 +10,14 @@ enum BionicApp {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
-    /// Opens Bionic without pulling it in front of what you're doing.
+    /// Opens Bionic. Pulse restarts keep it hidden in the background; only "Open Bionic" shows it.
     static func launch(activate: Bool = false) async throws {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             throw LaunchError.notInstalled
         }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = activate
+        config.hides = !activate
         _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
 

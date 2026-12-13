@@ -60,5 +60,7 @@ xcrun stapler staple "$DMG"
 spctl --assess --type open --context context:primary-signature --verbose "$DMG"
 spctl --assess --type execute --verbose "$APP"
 
+# A copy with a fixed name, so README links to releases/latest/download/MiniBionic.dmg always work.
+cp "$DMG" dist/MiniBionic.dmg
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
 echo "Ready: $DMG (signed, notarized, stapled)"

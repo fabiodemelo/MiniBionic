@@ -42,6 +42,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let folder = Screenshots.folder {
+            Task {
+                await Screenshots.write(store: store, updater: updater, to: folder)
+                NSApplication.shared.terminate(nil)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--update-now") {
             Task {
                 await updater.check()
