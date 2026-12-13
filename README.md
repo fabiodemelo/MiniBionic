@@ -3,7 +3,7 @@
 A small macOS menu bar app that keeps [Bionic](https://lmstudio.ai/bionic), LM Studio's agent app, running and shows its local models at a glance.
 
 **[⬇ Download Mini Bionic for Mac (DMG)](https://github.com/fabiodemelo/MiniBionic/releases/latest/download/MiniBionic.dmg)**
-· macOS 14 or later · Apple silicon and Intel · signed and notarized by Apple
+· macOS 14 or later on Apple silicon (what Bionic runs on) · signed and notarized by Apple
 
 ![Mini Bionic in the menu bar of a MacBook Pro](docs/screenshots/macbook.png)
 
