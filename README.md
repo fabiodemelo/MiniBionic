@@ -58,6 +58,16 @@ Menu bar icon (light and dark menu bars):
 
 ## Install
 
+**From Terminal** (one line, installs or updates to the latest version):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/fabiodemelo/MiniBionic/main/install.sh | bash
+```
+
+It downloads the latest disk image from this repo's releases, checks that the app is signed by demelos LLC and notarized by Apple, copies it into Applications and opens it. Read [install.sh](install.sh) first if you like; it's short.
+
+**By hand:**
+
 1. [Download MiniBionic.dmg](https://github.com/fabiodemelo/MiniBionic/releases/latest/download/MiniBionic.dmg) (always the latest version; older ones are on the [Releases](https://github.com/fabiodemelo/MiniBionic/releases) page).
 2. Open it and drag **Mini Bionic** into **Applications**.
 3. Open it. A welcome window checks that Bionic is running and finds your models, then the icon waits in the menu bar.
