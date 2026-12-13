@@ -11,11 +11,15 @@ enum Screenshots {
     }
 
     static let scale: CGFloat = 2
+    /// A thin gray outline and rounded corners, so each image's edges and size are clear on any page.
+    static let cornerRadius: CGFloat = 14
+    static let borderColor = NSColor(white: 0.78, alpha: 1)
 
     static func write(store: Store, updater: Updater, to folder: URL) async {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         await store.refresh()
-        let next = "\(Updater.currentVersion.parts[0]).\(Updater.currentVersion.parts[1] + 1).0"
+        let parts = Updater.currentVersion.parts + [0, 0]
+        let next = "\(parts[0]).\(parts[1] + 1).0"
 
         updater.pretendIdle()
         render(PanelView(store: store, updater: updater), "panel", folder)
@@ -32,7 +36,12 @@ enum Screenshots {
 
     /// Renders a SwiftUI view to PNG at 2x.
     private static func render<V: View>(_ view: V, _ name: String, _ folder: URL) {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .light))
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let framed = view
+            .environment(\.colorScheme, .light)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color(nsColor: borderColor), lineWidth: 1))
+        let host = NSHostingView(rootView: framed)
         host.appearance = NSAppearance(named: .aqua)
         host.frame.size = host.fittingSize
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -58,6 +67,10 @@ enum Screenshots {
         let cell = NSSize(width: 150, height: 34), width = cell.width * CGFloat(states.count)
         let size = NSSize(width: width, height: cell.height * 2 + 26)
         let image = NSImage(size: size, flipped: true) { _ in
+            let bars = NSRect(x: 0.5, y: 0.5, width: width - 1, height: cell.height * 2 - 1)
+            let outline = NSBezierPath(roundedRect: bars, xRadius: 10, yRadius: 10)
+            NSGraphicsContext.saveGraphicsState()
+            outline.addClip()
             for (row, dark) in [false, true].enumerated() {
                 let y = CGFloat(row) * cell.height
                 (dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.96, alpha: 1)).setFill()
@@ -69,6 +82,10 @@ enum Screenshots {
                     icon.draw(in: NSRect(origin: origin, size: icon.size))
                 }
             }
+            NSGraphicsContext.restoreGraphicsState()
+            borderColor.setStroke()
+            outline.lineWidth = 1
+            outline.stroke()
             let style = NSMutableParagraphStyle(); style.alignment = .center
             for (index, state) in states.enumerated() {
                 (state.0 as NSString).draw(in: NSRect(x: CGFloat(index) * cell.width, y: cell.height * 2 + 6,
