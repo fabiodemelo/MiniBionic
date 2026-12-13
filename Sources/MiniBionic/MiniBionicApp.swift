@@ -1,0 +1,111 @@
+import AppKit
+import SwiftUI
+
+@main
+struct MiniBionicApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        Settings { EmptyView() }
+    }
+}
+
+/// Owns the menu bar item, its animated icon and the panel that opens from it.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let store = Store()
+    private let updater = Updater()
+    private var statusItem: NSStatusItem!
+    private let popover = NSPopover()
+    private var animation: Timer?
+    private let started = Date()
+
+    private static let framesPerSecond = 15.0
+    private static let spinnerFrames = 12
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let folder = Snapshot.folder {
+            Task {
+                await Snapshot.write(store: store, updater: updater, to: folder)
+                NSApplication.shared.terminate(nil)
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--update-now") {
+            Task {
+                await updater.check()
+                await updater.installNow()
+                print("update result: \(updater.phase)")
+                NSApplication.shared.terminate(nil)
+            }
+            return
+        }
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.action = #selector(togglePanel)
+        statusItem.button?.target = self
+        statusItem.button?.setAccessibilityLabel("Mini Bionic")
+
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: PanelView(store: store, updater: updater))
+
+        updater.start()
+        drawIcon()
+        animation = Timer.scheduledTimer(withTimeInterval: 1 / Self.framesPerSecond, repeats: true) { _ in
+            MainActor.assumeIsolated { self.drawIcon() }
+        }
+    }
+
+    // MARK: - Icon frames, drawn once and swapped in by the timer
+
+    private lazy var runningFrames = fadeFrames(IconPalette.running)
+    private lazy var downFrames = fadeFrames(IconPalette.down)
+    private lazy var workingFrames: [NSImage] = (0..<Self.spinnerFrames).map { step in
+        StatusIcon.image(color: IconPalette.lightBlue,
+                         spinnerAngle: -2 * .pi * CGFloat(step) / CGFloat(Self.spinnerFrames))
+    }
+    private var shownFrame: NSImage?
+
+    private func fadeFrames(_ fade: IconPalette.Fade) -> [NSImage] {
+        let count = Int(fade.period * Self.framesPerSecond)
+        return (0..<count).map { step in
+            StatusIcon.image(color: IconPalette.color(fade, at: fade.period * Double(step) / Double(count)))
+        }
+    }
+
+    private func drawIcon() {
+        let elapsed = Date().timeIntervalSince(started)
+        let frame: NSImage
+        let tip: String
+        if !store.isHealthy {
+            frame = pick(downFrames, period: IconPalette.down.period, elapsed: elapsed)
+            tip = "Mini Bionic: Bionic is down"
+        } else if store.isBusy {
+            let step = Int(elapsed * Self.framesPerSecond) % workingFrames.count
+            frame = workingFrames[step]
+            tip = "Mini Bionic: a model is working"
+        } else {
+            frame = pick(runningFrames, period: IconPalette.running.period, elapsed: elapsed)
+            tip = "Mini Bionic: Bionic is running"
+        }
+        guard frame !== shownFrame else { return }
+        shownFrame = frame
+        statusItem.button?.image = frame
+        statusItem.button?.toolTip = tip
+    }
+
+    private func pick(_ frames: [NSImage], period: Double, elapsed: TimeInterval) -> NSImage {
+        let position = elapsed.truncatingRemainder(dividingBy: period) / period
+        return frames[min(frames.count - 1, Int(position * Double(frames.count)))]
+    }
+
+    @objc private func togglePanel() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+            Task { await store.refresh() }
+        }
+    }
+}

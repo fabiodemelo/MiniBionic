@@ -1,0 +1,6 @@
+.build/
+build/
+.DS_Store
+.env
+dist/
+build-release.log

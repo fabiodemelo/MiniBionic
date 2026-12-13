@@ -1,0 +1,197 @@
+import Foundation
+import MiniBionicCore
+import Observation
+import ServiceManagement
+
+/// Everything the panel shows, plus the pulse check that keeps Bionic up.
+@MainActor
+@Observable
+final class Store {
+    private(set) var health: BionicHealth = .running
+    private(set) var loaded: [LoadedModel] = []
+    private(set) var onDisk: [DiskModel] = []
+    private(set) var stats = LogStats.Summary([])
+    private(set) var lastPulse: Date?
+    private(set) var lastRestart: Date?
+    private(set) var restartCount = 0
+    private var refreshCount = 0
+    private(set) var busyKeys: Set<String> = []
+    private(set) var message: String?
+    private(set) var restarting = false
+
+    var pulseEnabled: Bool { didSet { save(); schedulePulse() } }
+    var pulseMinutes: Int { didSet { save(); schedulePulse() } }
+    private(set) var keepLoaded: Set<String> { didSet { save() } }
+
+    private let client = BionicClient()
+    private let policy = PulsePolicy()
+    private var pulseState = PulseState()
+    private var pulseTask: Task<Void, Never>?
+    private var refreshTask: Task<Void, Never>?
+    private let defaults = UserDefaults.standard
+
+    static let refreshSeconds: UInt64 = 15
+    static let diskRefreshEvery = 8
+    static let minutesRange = 1...120
+
+    init() {
+        pulseEnabled = defaults.object(forKey: "pulseEnabled") as? Bool ?? true
+        pulseMinutes = defaults.object(forKey: "pulseMinutes") as? Int ?? 5
+        keepLoaded = Set(defaults.stringArray(forKey: "keepLoaded") ?? [])
+        schedulePulse()
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(nanoseconds: Self.refreshSeconds * 1_000_000_000)
+            }
+        }
+    }
+
+    var isHealthy: Bool { health == .running }
+    var isBusy: Bool { loaded.contains { $0.activity.isBusy } }
+
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            do {
+                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                message = "Couldn't change Open at Login: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func isKept(_ key: String) -> Bool { keepLoaded.contains(key) }
+
+    func toggleKeep(_ key: String) {
+        if keepLoaded.contains(key) { keepLoaded.remove(key) } else { keepLoaded.insert(key) }
+    }
+
+    // MARK: - Refresh
+
+    func refresh() async {
+        health = await client.health(appRunning: BionicApp.isRunning)
+        if health == .running {
+            loaded = (try? await client.loaded()) ?? []
+            // The model list on disk rarely changes: re-read it every few refreshes.
+            if onDisk.isEmpty || refreshCount % Self.diskRefreshEvery == 0 {
+                onDisk = (try? await client.onDisk()) ?? onDisk
+            }
+            refreshCount += 1
+        } else {
+            loaded = []
+        }
+        let client = self.client
+        stats = await Task.detached { client.todaysStats() }.value
+    }
+
+    // MARK: - Pulse
+
+    private func schedulePulse() {
+        pulseTask?.cancel()
+        guard pulseEnabled else { return }
+        let seconds = UInt64(max(1, pulseMinutes)) * 60
+        pulseTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                await self?.pulse()
+            }
+        }
+    }
+
+    func pulse() async {
+        let health = await client.health(appRunning: BionicApp.isRunning)
+        let current = health == .running ? ((try? await client.loaded()) ?? []) : []
+        let decision = policy.decide(health: health, loaded: current, keepLoaded: keepLoaded, state: pulseState, now: Date())
+        pulseState = decision.state
+        lastPulse = Date()
+        ActivityLog.write("pulse: \(health) -> \(decision.actions)")
+        for action in decision.actions {
+            switch action {
+            case .restartBionic:
+                await restartBionic(reason: health == .appNotRunning ? "Bionic wasn't running" : "Bionic stopped answering")
+            case .loadModel(let key):
+                await load(key)
+            }
+        }
+        await refresh()
+    }
+
+    // MARK: - Actions
+
+    func restartBionic(reason: String) async {
+        restarting = true
+        defer { restarting = false }
+        do {
+            if BionicApp.isRunning { try await BionicApp.restart() } else { try await BionicApp.launch() }
+            lastRestart = Date()
+            restartCount += 1
+            message = "Restarted Bionic: \(reason)."
+            ActivityLog.write("restart: \(reason)")
+        } catch {
+            message = "Restart failed: \(error.localizedDescription)"
+            ActivityLog.write("restart failed: \(error)")
+        }
+        try? await Task.sleep(for: .seconds(5))
+        await refresh()
+    }
+
+    func load(_ key: String) async {
+        busyKeys.insert(key)
+        defer { busyKeys.remove(key) }
+        do {
+            try await client.load(modelKey: key)
+            ActivityLog.write("loaded \(key)")
+        } catch {
+            message = "Couldn't load \(key): \(error.localizedDescription)"
+            ActivityLog.write("load failed \(key): \(error)")
+        }
+        await refresh()
+    }
+
+    func eject(_ model: LoadedModel) async {
+        busyKeys.insert(model.modelKey)
+        defer { busyKeys.remove(model.modelKey) }
+        do { try await client.unload(identifier: model.identifier) } catch {
+            message = "Couldn't eject \(model.displayName): \(error.localizedDescription)"
+        }
+        await refresh()
+    }
+
+    /// Unload then load again, with Bionic's saved defaults.
+    func reload(_ model: LoadedModel) async {
+        await eject(model)
+        await load(model.modelKey)
+    }
+
+    func openBionic() {
+        Task { try? await BionicApp.launch(activate: true) }
+    }
+
+    func dismissMessage() { message = nil }
+
+    private func save() {
+        defaults.set(pulseEnabled, forKey: "pulseEnabled")
+        defaults.set(pulseMinutes, forKey: "pulseMinutes")
+        defaults.set(keepLoaded.sorted(), forKey: "keepLoaded")
+    }
+}
+
+/// Appends to ~/Library/Logs/MiniBionic.log so restarts can be checked later.
+enum ActivityLog {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/MiniBionic.log")
+
+    static func write(_ line: String) {
+        let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
+        guard let data = text.data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+}
