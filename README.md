@@ -9,12 +9,12 @@ A small macOS menu bar app that keeps [Bionic](https://lmstudio.ai/bionic), LM S
 
 ## Why we built this
 
-Many people run their local models in Bionic but use them from other apps: an editor, a chat client, an agent, a script. Bionic does the work in the background, yet the only way to see whether it's still running, which models are loaded and whether a reply is in progress was to open the full Bionic window. Over and over, many times a day.
+The biggest reason: **there was no way to tell whether Bionic was still running.** Many people run their local models in Bionic but use them from other apps: an editor, a chat client, an agent, a script. Bionic works in the background, so when a reply stalled, you couldn't tell if the model was still thinking, if it had been unloaded, or if Bionic had quit. The only way to find out was to open the full Bionic window. Over and over, many times a day.
 
-Mini Bionic puts that in the menu bar:
+Now it's clear at a glance:
 
-- one glance at the icon tells you whether Bionic is up, working, or down
-- one click shows loaded models, tokens and memory
+- **the menu bar icon tells you, all the time:** blue-green and fading means Bionic is up, a spinning loop means a model is working right now, red-pink means it's down
+- one click shows loaded models, tokens and memory, without opening Bionic
 - a pulse check restarts Bionic and reloads your pinned models if something drops, so your other apps keep working close to 24/7
 
 ## Before you start: you need Bionic
