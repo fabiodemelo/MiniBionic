@@ -16,7 +16,7 @@ struct PanelView: View {
             SectionCard { TokenSection(stats: store.stats) }
             SectionCard { MemorySection() }
             SectionCard { PulseSection(store: store) }
-            ActionsRow(store: store)
+            ActionsRow(store: store, updater: updater)
             UpdateBar(updater: updater)
             FooterView()
         }

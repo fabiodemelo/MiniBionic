@@ -86,11 +86,18 @@ struct PulseSection: View {
 
 struct ActionsRow: View {
     let store: Store
+    let updater: Updater
     @State private var confirmRestart = false
 
     var body: some View {
         HStack {
-            Button("Check now") { Task { await store.pulse() } }
+            Button("Check now") {
+                Task {
+                    await store.pulse()
+                    await updater.check()
+                }
+            }
+            .help("Checks Bionic now, and looks for a newer Mini Bionic")
             Button(confirmRestart ? "Confirm restart" : "Restart Bionic") { restartTapped() }
                 .tint(confirmRestart ? .red : nil)
                 .disabled(store.restarting)
