@@ -1,0 +1,58 @@
+# Temporary: installs the real Bionic on Windows and Linux runners and reports
+# where it lives, what its process is called and what `lms` prints.
+name: probe-bionic
+on:
+  push:
+    branches: [desktop-windows-linux]
+    paths: [.github/workflows/probe-bionic.yml]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Install and run Bionic
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Invoke-WebRequest "https://lmstudio.ai/download/bionic/latest/win32/x64" -OutFile bionic.exe
+          Start-Process .\bionic.exe -ArgumentList '/S' -Wait
+          "== Programs"; Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select-Object Name
+          Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter *.exe -Depth 2 | Select-Object FullName
+          "== Uninstall keys"
+          Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | ForEach-Object { Get-ItemProperty $_.PsPath } | Where-Object { $_.DisplayName -match 'Bionic|LM' } | Format-List DisplayName,InstallLocation,DisplayIcon,UninstallString
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "Bionic.exe" -Depth 2 | Select-Object -First 1
+          "== starting $($exe.FullName)"
+          Start-Process $exe.FullName
+          Start-Sleep 90
+          "== processes"; Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'bionic|lm|node|llm' } | Format-Table ProcessId,ParentProcessId,Name,ExecutablePath -AutoSize | Out-String -Width 300
+          "== .lmstudio"; Get-ChildItem "$env:USERPROFILE\.lmstudio" -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object FullName | Out-String -Width 300
+          $lms = "$env:USERPROFILE\.lmstudio\bin\lms.exe"
+          "== lms exists: $(Test-Path $lms)"
+          & $lms ps --json 2>&1
+          & $lms ls --json 2>&1
+          & $lms version 2>&1
+          & $lms --help 2>&1 | Select-Object -First 40
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Inspect packages
+        run: |
+          curl -fsSL -o bionic.deb "https://lmstudio.ai/download/bionic/latest/linux/x64?format=deb"
+          curl -fsSL -o bionic.AppImage "https://lmstudio.ai/download/bionic/latest/linux/x64"
+          echo "== deb info"; dpkg -I bionic.deb
+          echo "== deb files (top)"; dpkg -c bionic.deb | awk '{print $6}' | grep -vE '/(locales|resources/app|swiftshader)/' | head -80
+          echo "== desktop file"; dpkg -x bionic.deb debx && cat debx/usr/share/applications/*.desktop
+          chmod +x bionic.AppImage && ./bionic.AppImage --appimage-extract >/dev/null && ls squashfs-root && cat squashfs-root/*.desktop
+      - name: Install and run Bionic
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ./bionic.deb libfuse2t64 >/dev/null || true
+          BIN=$(grep -m1 '^Exec=' debx/usr/share/applications/*.desktop | sed 's/^Exec=//; s/ .*//')
+          echo "== exec: $BIN"; ls -la "$BIN" || which "$BIN"
+          (xvfb-run -a "$BIN" --no-sandbox > bionic.out 2>&1 &)
+          sleep 90
+          echo "== processes"; ps -eo pid,ppid,comm,args --width 250 | grep -iE 'bionic|lm|node' | grep -v grep
+          echo "== .lmstudio"; find ~/.lmstudio -maxdepth 3 | head -80
+          LMS=~/.lmstudio/bin/lms
+          echo "== lms"; ls -la $LMS; $LMS ps --json; $LMS ls --json; $LMS version
+          echo "== bionic output"; tail -40 bionic.out
