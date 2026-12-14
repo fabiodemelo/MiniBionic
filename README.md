@@ -1,9 +1,11 @@
 # Mini Bionic
 
-A small macOS menu bar app that keeps [Bionic](https://lmstudio.ai/bionic), LM Studio's agent app, running and shows its local models at a glance.
+A small menu bar and tray app that keeps [Bionic](https://lmstudio.ai/bionic), LM Studio's agent app, running and shows its local models at a glance. For macOS, Windows and Linux.
 
 **[⬇ Download Mini Bionic for Mac (DMG)](https://github.com/fabiodemelo/MiniBionic/releases/latest/download/MiniBionic.dmg)**
 · macOS 14 or later on Apple silicon (what Bionic runs on) · signed and notarized by Apple
+
+**[⬇ Windows and Linux](https://github.com/fabiodemelo/MiniBionic/releases/latest)** · Windows 10/11 (x64, ARM64) · Linux x64 and ARM64 (AppImage, .deb) · see [Install on Windows](#install-on-windows) and [Install on Linux](#install-on-linux)
 
 ![Mini Bionic in the menu bar of a MacBook Pro](docs/screenshots/macbook.png)
 
@@ -26,11 +28,11 @@ Mini Bionic is a companion to **[Bionic by LM Studio](https://lmstudio.ai/bionic
 3. In Bionic, turn on its local server if your other apps connect to it.
 4. Then install Mini Bionic. It watches Bionic, shows what it's doing, and keeps it running.
 
-Mini Bionic uses Bionic's `lms` command (installed with Bionic at `~/.lmstudio/bin/lms`) for model lists and loading. See the [LM Studio docs](https://lmstudio.ai/docs) and the [`lms` CLI docs](https://lmstudio.ai/docs/cli).
+Mini Bionic uses Bionic's `lms` command (installed with Bionic at `~/.lmstudio/bin/lms`, or `%USERPROFILE%\.lmstudio\bin\lms.exe` on Windows) for model lists and loading. See the [LM Studio docs](https://lmstudio.ai/docs) and the [`lms` CLI docs](https://lmstudio.ai/docs/cli).
 
 ## What it does
 
-- **Menu bar icon:** fades light blue to light green while Bionic runs, and slowly red to pink when it's closed or not answering. A spinning loop appears beside it while a model is generating.
+- **Menu bar / tray icon:** fades light blue to light green while Bionic runs, and slowly red to pink when it's closed or not answering. A spinning loop appears beside it while a model is generating.
 - **Loaded models:** status, context length and size for each, with Reload and Eject. A model that is working shows a spinning loop.
 - **My models:** the models on disk. Load one, or pin it so the pulse check reloads it if it drops.
 - **Tokens today:** tokens written, last reply, speed and last prompt, read from Bionic's server logs.
@@ -39,8 +41,8 @@ Mini Bionic uses Bionic's `lms` command (installed with Bionic at `~/.lmstudio/b
   - starts Bionic if it's closed
   - restarts it after 2 failed checks in a row, at most once every 3 minutes
   - reloads pinned models
-  - logs every restart to `~/Library/Logs/MiniBionic.log`
-- **Updates:** when a newer release is published here, an "Update available" bar appears at the bottom of the panel. **Update now** shows each step (download, signature check, install, reopen) in a progress window. It downloads the update, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it.
+  - logs every restart to `~/Library/Logs/MiniBionic.log` (Windows: `%LOCALAPPDATA%\com.demelos.minibionic\logs\MiniBionic.log`, Linux: `~/.local/share/com.demelos.minibionic/logs/MiniBionic.log`)
+- **Updates:** when a newer release is published here, an "Update available" bar appears at the bottom of the panel. **Update now** shows each step (download, signature check, install, reopen) in a progress window. It downloads the update, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it. On Windows and Linux it checks the download against the Mini Bionic update key built into the app before installing it.
 
 ## Screenshots
 
@@ -75,13 +77,47 @@ It downloads the latest disk image from this repo's releases, checks that the ap
 
 Requires macOS 14 or later and [Bionic](https://lmstudio.ai/bionic) installed (see [Before you start](#before-you-start-you-need-bionic)).
 
+## Install on Windows
+
+1. Install [Bionic for Windows](https://lmstudio.ai/bionic) and open it once.
+2. From the [latest release](https://github.com/fabiodemelo/MiniBionic/releases/latest), download `Mini.Bionic_<version>_x64-setup.exe` (or `_arm64-setup.exe` on Windows on ARM). An `.msi` is there too for managed installs.
+3. Run it. It installs for your user only and needs no admin rights.
+4. **The installer isn't code-signed yet**, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+5. Mini Bionic opens a welcome window, then lives in the system tray by the clock. If you don't see the icon, click the **^** arrow and drag it onto the taskbar.
+6. Left-click the icon for the panel; right-click it for the menu. Optional: tick **Open Mini Bionic at login** in the panel.
+
+## Install on Linux
+
+You need [Bionic for Linux](https://lmstudio.ai/bionic) (the .deb or the AppImage), opened once. From the [latest release](https://github.com/fabiodemelo/MiniBionic/releases/latest):
+
+**Debian, Ubuntu and derivatives (.deb):**
+
+```bash
+sudo apt install ./Mini.Bionic_<version>_amd64.deb
+```
+
+Use the `arm64` file on ARM. Then open **Mini Bionic** from your app launcher.
+
+**Any distribution (AppImage):**
+
+```bash
+chmod +x Mini.Bionic_<version>_amd64.AppImage
+./Mini.Bionic_<version>_amd64.AppImage
+```
+
+AppImages need FUSE 2: on Ubuntu 24.04 run `sudo apt install libfuse2t64`, on 22.04 `sudo apt install libfuse2`.
+
+**The tray icon:** on Linux, click the icon and choose **Open Mini Bionic** from its menu (Linux trays only show menus). GNOME needs AppIndicator support: Ubuntu has it built in; on Fedora and other GNOME desktops install the "AppIndicator and KStatusNotifierItem Support" extension. KDE, Cinnamon, XFCE and MATE work as they are.
+
+Updates: **Update now** replaces the AppImage in place. For the .deb it asks for your password to install the new package.
+
 ## FAQ
 
 **Do I have to keep the Bionic app open?**
 Bionic has to be *running*, but its window doesn't need to be open. Bionic is the engine: it loads the models and runs the local server your other apps talk to, so if Bionic quits, those apps lose their models. Its window can stay closed; Bionic keeps running in the background with its own menu bar icon. Mini Bionic doesn't need the window either, and if Bionic quits, the pulse check starts it again, hidden, without popping its window in front of you.
 
 **Does Mini Bionic send anything anywhere?**
-No. It reads Bionic's status on your Mac. The only network call is a check of this repository's latest release, every 6 hours, for the update bar.
+No. It reads Bionic's status on your computer. The only network call is a check of this repository's latest release, every 6 hours, for the update bar.
 
 **Where do I change models, context length or other model settings?**
 In Bionic. Mini Bionic shows the models and can load, reload or eject them, but every model setting is Bionic's. **Open Bionic** in the panel takes you there.
@@ -90,6 +126,8 @@ In Bionic. Mini Bionic shows the models and can load, reload or eject them, but 
 When a new version is published here, an "Update available" bar appears at the bottom of the panel. **Update now** downloads it, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it. A download that fails either check is not installed.
 
 ## Build from source
+
+The Windows and Linux app is in [`desktop/`](desktop/README.md) (Tauri: Rust and a small web panel). The rest of this section is the Mac app.
 
 ```bash
 ./build.sh
@@ -108,7 +146,8 @@ Mini Bionic is an independent companion app. It is not made by, affiliated with 
 
 - **[Bionic](https://lmstudio.ai/bionic) / [LM Studio](https://lmstudio.ai)** by Element Labs, Inc. runs the models. Mini Bionic only watches and controls it.
 - **[lms](https://github.com/lmstudio-ai/lms)**, LM Studio's command line tool (MIT license), supplies the model lists and does the loading and unloading.
-- The menu bar icon redraws the shape of Bionic's tray icon in code, so you can tell the two apps belong together. No Element Labs image files are included.
+- The menu bar and tray icons redraw the shape of Bionic's tray icon in code, so you can tell the two apps belong together. No Element Labs image files are included.
+- The Windows and Linux version is built with [Tauri](https://tauri.app) (MIT / Apache-2.0).
 
 LM Studio and Bionic are trademarks of their owners.
 

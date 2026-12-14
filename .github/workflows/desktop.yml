@@ -1,0 +1,256 @@
+# Mini Bionic for Windows and Linux (the Tauri app in desktop/).
+#
+# Every push and pull request that touches desktop/ runs the tests and builds the
+# installers as workflow artifacts. A draft GitHub release with the installers and the
+# updater's latest.json is made when:
+#   - a v* tag is pushed, or
+#   - the workflow is run by hand with "release" ticked, or
+#   - a pushed commit message contains [draft-release].
+# Releases stay drafts: publishing one is a person's decision.
+name: desktop
+
+on:
+  push:
+    branches: [main, desktop-windows-linux]
+    tags: ["v*"]
+    paths: [desktop/**, .github/workflows/desktop.yml]
+  pull_request:
+    paths: [desktop/**, .github/workflows/desktop.yml]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Attach the builds to a draft release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libgtk-3-dev
+  RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true || contains(github.event.head_commit.message, '[draft-release]') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Panel scripts parse
+        run: for f in ui/*.js; do node --check "$f"; done
+
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Rust tests on Windows
+        run: cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
+
+  draft-release:
+    needs: [test, windows-tests]
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find or create the draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$RELEASE" != "true" ]; then echo "id=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          VERSION=$(jq -r .version desktop/src-tauri/tauri.conf.json)
+          TAG="v$VERSION"
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
+          if [ -z "$ID" ]; then
+            ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
+              -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name="Mini Bionic $VERSION" \
+              -F draft=true -F prerelease=false \
+              -f body="Mini Bionic $VERSION for Windows and Linux. Unsigned Windows installers: see the README for the SmartScreen step." \
+              --jq .id)
+          else
+            # A rebuild replaces the draft's files; a published release is never touched.
+            DRAFT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .draft)
+            if [ "$DRAFT" != "true" ]; then echo "$TAG is already published"; exit 1; fi
+            for ASSET in $(gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[].id'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET"
+            done
+          fi
+          echo "Release $TAG: $ID"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+          - name: windows-arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            bundles: nsis
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            bundles: appimage,deb
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+          key: ${{ matrix.target }}
+      - name: Tauri CLI
+        working-directory: desktop
+        run: npm ci
+      - name: Build (and attach to the draft release)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          tauriScript: npx tauri
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          releaseId: ${{ needs.draft-release.outputs.id }}
+          updaterJsonPreferNsis: true
+          uploadUpdaterJson: ${{ needs.draft-release.outputs.id != '' }}
+          retryAttempts: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mini-bionic-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+
+  # Installs the real Bionic and the new build side by side, runs both, and saves
+  # screenshots plus Mini Bionic's log and settings as an artifact.
+  smoke-linux:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mini-bionic-linux-x64
+          path: build
+      - name: Install Bionic and Mini Bionic
+        run: |
+          curl -fsSL -o bionic.deb "https://lmstudio.ai/download/bionic/latest/linux/x64?format=deb"
+          sudo apt-get update -qq
+          DEB=$(find "$PWD/build" -name '*.deb' | head -1)
+          echo "Mini Bionic package: $DEB"
+          sudo apt-get install -y -qq xvfb imagemagick ./bionic.deb "$DEB" >/dev/null
+          dpkg -L mini-bionic | grep -E 'bin/|\.desktop$'
+      - name: Run them
+        run: |
+          mkdir -p out
+          Xvfb :99 -screen 0 1600x1000x24 & sleep 2
+          export DISPLAY=:99
+          (/opt/Bionic/bionic --no-sandbox > out/bionic.log 2>&1 &)
+          sleep 75
+          (mini-bionic > out/mini-bionic.out 2>&1 &)
+          sleep 20
+          import -window root out/1-welcome.png
+          mini-bionic &   # a second launch opens the panel
+          sleep 10
+          import -window root out/2-panel.png
+          pgrep -a mini-bionic
+          cp -r ~/.local/share/com.demelos.minibionic/logs out/ || true
+          cp ~/.config/com.demelos.minibionic/settings.json out/ || true
+          cat out/logs/MiniBionic.log out/settings.json || true
+          pgrep mini-bionic
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-linux
+          path: out
+
+  smoke-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mini-bionic-windows-x64
+          path: build
+      - name: Install Bionic and Mini Bionic, run them
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          function Shot($name) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("out\$name.png")
+          }
+          Invoke-WebRequest "https://lmstudio.ai/download/bionic/latest/win32/x64" -OutFile bionic.exe
+          Start-Process .\bionic.exe -ArgumentList '/S' -Wait
+          Start-Process "$env:LOCALAPPDATA\Programs\Bionic\Bionic.exe"
+          Start-Sleep 75
+          $setup = Get-ChildItem build -Recurse -Filter *-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA" -Recurse -Filter mini-bionic.exe -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+          "Installed at $($exe.FullName)"
+          Start-Process $exe.FullName
+          Start-Sleep 20
+          Shot "1-welcome"
+          Start-Process $exe.FullName   # a second launch opens the panel
+          Start-Sleep 10
+          Shot "2-panel"
+          Get-Process mini-bionic | Format-Table Id, ProcessName, WorkingSet64
+          Copy-Item "$env:LOCALAPPDATA\com.demelos.minibionic\logs" out -Recurse -ErrorAction SilentlyContinue
+          Copy-Item "$env:APPDATA\com.demelos.minibionic\settings.json" out -ErrorAction SilentlyContinue
+          Get-Content out\logs\MiniBionic.log, out\settings.json -ErrorAction SilentlyContinue
+          if (-not (Get-Process mini-bionic -ErrorAction SilentlyContinue)) { throw "Mini Bionic is not running" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-windows
+          path: out

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mini Bionic",
+  "mainBinaryName": "mini-bionic",
+  "version": "1.2.0",
+  "identifier": "com.demelos.minibionic",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "panel",
+        "url": "panel.html",
+        "title": "Mini Bionic",
+        "width": 380,
+        "height": 640,
+        "visible": false,
+        "decorations": false,
+        "resizable": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "focus": true,
+        "shadow": true,
+        "maximizable": false,
+        "minimizable": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi",
+      "appimage",
+      "deb"
+    ],
+    "publisher": "demelos LLC",
+    "copyright": "© 2026 demelos LLC. MIT license.",
+    "homepage": "https://github.com/fabiodemelo/MiniBionic",
+    "category": "Utility",
+    "shortDescription": "Tray companion for Bionic, LM Studio's agent app",
+    "longDescription": "Mini Bionic keeps Bionic running and shows its local models, tokens and memory from the tray. Independent companion app, not made by Element Labs.",
+    "licenseFile": "../../LICENSE",
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libayatana-appindicator3-1"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk0MzUzNUIwNDc3RjFDOUQKUldTZEhIOUhzRFUxbExXMThnYStzYklNVy8xSGlic2xyRnZmdlBlMnhBMnVwN0VDQWx6eEw0QTIK",
+      "endpoints": [
+        "https://github.com/fabiodemelo/MiniBionic/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
