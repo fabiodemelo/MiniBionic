@@ -31,6 +31,7 @@ struct Stat: View {
 }
 
 struct MemorySection: View {
+    @Bindable var store: Store
     @State private var memory = MemoryProbe.snapshot()
     private static let refreshEvery: Duration = .seconds(3)
 
@@ -38,13 +39,18 @@ struct MemorySection: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Memory", count: nil)
             HStack(spacing: 16) {
-                Stat(label: "Bionic + models", value: Format.bytes(Int64(memory.bionicBytes)))
+                Stat(label: "Bionic + models", value: Format.memory(Int64(memory.bionicBytes)))
                 Stat(label: "Mac in use", value: "\(Format.gigabytes(memory.macUsedBytes)) / \(Format.gigabytes(memory.macTotalBytes))")
                 Stat(label: "Mini Bionic", value: Format.bytes(Int64(memory.ownBytes)))
             }
             ProgressView(value: memory.macUsedFraction)
                 .tint(memory.macUsedFraction > 0.85 ? .orange : .accentColor)
                 .accessibilityLabel("Mac memory in use")
+            Stepper(value: $store.memoryLimitGB, in: Store.limitRange) {
+                Text("Keep Bionic under \(store.memoryLimitGB) GB").font(.caption)
+            }
+            Text("Loads that would go over are refused. If Bionic goes over, extra copies and idle models are unloaded, never pinned or working ones.")
+                .font(.caption2).foregroundStyle(.secondary)
         }
         // Updates only while the panel is open.
         .task {

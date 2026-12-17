@@ -54,4 +54,11 @@ struct PulsePolicyTests {
         let result = policy.decide(health: .appNotRunning, loaded: [], keepLoaded: ["a"], state: .init(), now: now)
         #expect(!result.actions.contains(.loadModel("a")))
     }
+
+    @Test("a pinned model loaded only as a :N copy is not loaded again")
+    func copyCountsAsLoaded() {
+        let copy = LoadedModel(modelKey: "other-key", displayName: "qwen", identifier: "qwen:2")
+        let result = policy.decide(health: .running, loaded: [copy], keepLoaded: ["qwen"], state: .init(), now: now)
+        #expect(result.actions.isEmpty)
+    }
 }

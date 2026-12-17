@@ -24,6 +24,11 @@ final class Store {
     var pulseEnabled: Bool { didSet { save(); schedulePulse() } }
     var pulseMinutes: Int { didSet { save(); schedulePulse() } }
     private(set) var keepLoaded: Set<String> { didSet { save() } }
+    /// Keep Bionic under this many GB: loads that would go over are refused, and idle
+    /// models are unloaded when it's over.
+    var memoryLimitGB: Int { didSet { save(); Task { await enforceMemoryLimit() } } }
+    private(set) var bionicBytes: Int64 = 0
+    private var enforcing = false
 
     private let client = BionicClient()
     private let policy = PulsePolicy()
@@ -35,11 +40,17 @@ final class Store {
     static let refreshSeconds: UInt64 = 15
     static let diskRefreshEvery = 8
     static let minutesRange = 1...120
+    static let totalGB = Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824)
+    static let limitRange = 2...max(2, totalGB)
+    private static let bytesPerGB: Int64 = 1_073_741_824
 
     init() {
         pulseEnabled = defaults.object(forKey: "pulseEnabled") as? Bool ?? true
         pulseMinutes = defaults.object(forKey: "pulseMinutes") as? Int ?? 5
         keepLoaded = Set(defaults.stringArray(forKey: "keepLoaded") ?? [])
+        let defaultLimit = MemoryPolicy.defaultLimitGB(totalBytes: ProcessInfo.processInfo.physicalMemory)
+        memoryLimitGB = min(Self.limitRange.upperBound, max(Self.limitRange.lowerBound,
+            defaults.object(forKey: "memoryLimitGB") as? Int ?? defaultLimit))
         schedulePulse()
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -85,7 +96,36 @@ final class Store {
         }
         let client = self.client
         stats = await Task.detached { client.todaysStats() }.value
+        bionicBytes = await Self.measureBionic()
         hasRefreshed = true
+        await enforceMemoryLimit()
+    }
+
+    var limitBytes: Int64 { Int64(memoryLimitGB) * Self.bytesPerGB }
+
+    private static func measureBionic() async -> Int64 {
+        await Task.detached { Int64(MemoryProbe.snapshot().bionicBytes) }.value
+    }
+
+    /// Over the limit: unload extra ":N" copies, then idle unpinned models, oldest first.
+    private func enforceMemoryLimit() async {
+        guard !enforcing, health == .running else { return }
+        let plan = MemoryPolicy.unloadPlan(loaded: loaded, bionicBytes: bionicBytes, limitBytes: limitBytes, pinned: keepLoaded)
+        guard !plan.isEmpty else { return }
+        enforcing = true
+        defer { enforcing = false }
+        ActivityLog.write("memory: Bionic uses \(Format.memory(bionicBytes)), over the \(memoryLimitGB) GB limit")
+        for model in plan {
+            do {
+                try await client.unload(identifier: model.identifier)
+                ActivityLog.write("memory: unloaded \(model.identifier) (\(Format.memory(model.sizeBytes ?? 0)))")
+            } catch {
+                ActivityLog.write("memory: couldn't unload \(model.identifier): \(error)")
+            }
+        }
+        message = "Bionic went over \(memoryLimitGB) GB: unloaded \(plan.map(\.displayName).joined(separator: ", "))."
+        loaded = (try? await client.loaded()) ?? loaded
+        bionicBytes = await Self.measureBionic()
     }
 
     // MARK: - Pulse
@@ -141,6 +181,21 @@ final class Store {
     }
 
     func load(_ key: String) async {
+        loaded = (try? await client.loaded()) ?? loaded
+        bionicBytes = await Self.measureBionic()
+        let size = onDisk.first { $0.modelKey == key }?.sizeBytes
+        switch MemoryPolicy.loadDecision(modelKey: key, sizeBytes: size, loaded: loaded, loading: busyKeys,
+                                         bionicBytes: bionicBytes, limitBytes: limitBytes) {
+        case .alreadyLoaded:
+            ActivityLog.write("load skipped \(key): a copy is already loaded or loading")
+            return
+        case .overLimit(let projected, _):
+            message = "Didn't load \(key): Bionic would use \(Format.memory(projected)), over your \(memoryLimitGB) GB limit. Eject a model or raise the limit."
+            ActivityLog.write("load refused \(key): \(Format.memory(projected)) would pass the \(memoryLimitGB) GB limit")
+            return
+        case .allowed:
+            break
+        }
         busyKeys.insert(key)
         defer { busyKeys.remove(key) }
         do {
@@ -165,6 +220,7 @@ final class Store {
     /// Unload then load again, with Bionic's saved defaults.
     func reload(_ model: LoadedModel) async {
         await eject(model)
+        // Reloading the same model frees what it takes back, so the limit check is fair.
         await load(model.modelKey)
     }
 
@@ -178,6 +234,7 @@ final class Store {
         defaults.set(pulseEnabled, forKey: "pulseEnabled")
         defaults.set(pulseMinutes, forKey: "pulseMinutes")
         defaults.set(keepLoaded.sorted(), forKey: "keepLoaded")
+        defaults.set(memoryLimitGB, forKey: "memoryLimitGB")
     }
 }
 

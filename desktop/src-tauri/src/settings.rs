@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const MINUTES_MIN: u32 = 1;
 pub const MINUTES_MAX: u32 = 120;
+pub const LIMIT_MIN_GB: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -12,6 +13,8 @@ pub struct Settings {
     pub pulse_enabled: bool,
     pub pulse_minutes: u32,
     pub keep_loaded: BTreeSet<String>,
+    /// Keep Bionic under this many GB. None: 75% of the computer's memory.
+    pub memory_limit_gb: Option<u32>,
     /// The version whose welcome window was last shown.
     pub last_seen_version: Option<String>,
     /// Where Bionic was last seen running, so it can be started again from there.
@@ -24,6 +27,7 @@ impl Default for Settings {
             pulse_enabled: true,
             pulse_minutes: 5,
             keep_loaded: BTreeSet::new(),
+            memory_limit_gb: None,
             last_seen_version: None,
             bionic_path: None,
         }
@@ -53,6 +57,7 @@ impl Settings {
     pub fn clamped(self) -> Self {
         Self {
             pulse_minutes: self.pulse_minutes.clamp(MINUTES_MIN, MINUTES_MAX),
+            memory_limit_gb: self.memory_limit_gb.map(|gb| gb.max(LIMIT_MIN_GB)),
             ..self
         }
     }
@@ -100,5 +105,14 @@ mod tests {
         let path = dir.path().join("settings.json");
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
+    }
+
+    #[test]
+    fn memory_limit_defaults_to_none_and_is_never_below_the_minimum() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings.json");
+        assert_eq!(Settings::load(&path).memory_limit_gb, None);
+        std::fs::write(&path, r#"{"memoryLimitGb": 0}"#).unwrap();
+        assert_eq!(Settings::load(&path).memory_limit_gb, Some(LIMIT_MIN_GB));
     }
 }
