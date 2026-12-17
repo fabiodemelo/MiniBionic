@@ -143,6 +143,11 @@ enum Format {
         String(format: "%.0f GB", Double(value) / 1_073_741_824)
     }
 
+    /// Memory in the same GB as the Mac's RAM size and the memory limit (1 GB = 1024³ bytes).
+    static func memory(_ value: Int64) -> String {
+        String(format: "%.1f GB", Double(value) / 1_073_741_824)
+    }
+
     static func tokens(_ value: Int) -> String {
         value >= 1000 ? String(format: "%.1fK", Double(value) / 1000) : "\(value)"
     }

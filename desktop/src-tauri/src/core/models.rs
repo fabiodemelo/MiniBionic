@@ -61,6 +61,8 @@ pub struct LoadedModel {
     pub queued: i64,
     pub engine: Option<String>,
     pub quantization_name: Option<String>,
+    /// When Bionic last used it, in milliseconds since 1970.
+    pub last_used_time: Option<i64>,
     /// Filled from `activity` for the panel.
     pub activity_label: String,
     pub busy: bool,

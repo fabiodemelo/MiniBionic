@@ -3,9 +3,10 @@ use crate::activity_log;
 use crate::bionic_app;
 use crate::client::BionicClient;
 use crate::core::log_stats::Summary;
+use crate::core::memory_policy::{self, LoadDecision};
 use crate::core::models::{DiskModel, LoadedModel};
 use crate::core::pulse_policy::{BionicHealth, PulseAction, PulsePolicy, PulseState};
-use crate::settings::Settings;
+use crate::settings::{self, Settings};
 use crate::updater::UpdateStatus;
 use chrono::{DateTime, Local};
 use serde::Serialize;
@@ -36,6 +37,8 @@ struct Model {
     message: Option<String>,
     restarting: bool,
     pulse_state: PulseState,
+    /// Memory used by Bionic and everything it started, from the last refresh.
+    bionic_bytes: i64,
 }
 
 pub struct Store {
@@ -45,6 +48,8 @@ pub struct Store {
     client: BionicClient,
     policy: PulsePolicy,
     refresh_lock: tokio::sync::Mutex<()>,
+    enforce_lock: tokio::sync::Mutex<()>,
+    total_memory: u64,
     /// Bumped when the pulse settings change, so the old pulse loop stops.
     pulse_generation: AtomicU64,
 }
@@ -69,6 +74,8 @@ pub struct PanelState {
     pulse_enabled: bool,
     pulse_minutes: u32,
     keep_loaded: Vec<String>,
+    memory_limit_gb: u32,
+    memory_limit_max_gb: u32,
     version: String,
     update: UpdateStatus,
     platform: &'static str,
@@ -93,6 +100,12 @@ impl Store {
             client: BionicClient::new(),
             policy: PulsePolicy::default(),
             refresh_lock: tokio::sync::Mutex::new(()),
+            enforce_lock: tokio::sync::Mutex::new(()),
+            total_memory: {
+                let mut system = sysinfo::System::new();
+                system.refresh_memory();
+                system.total_memory()
+            },
             pulse_generation: AtomicU64::new(0),
         }
     }
@@ -108,6 +121,32 @@ impl Store {
             activity_log::write(&format!("couldn't save settings: {error}"));
         }
         *lock(&self.settings) = updated;
+    }
+
+    fn max_limit_gb(&self) -> u32 {
+        ((self.total_memory / BYTES_PER_GB as u64) as u32).max(settings::LIMIT_MIN_GB)
+    }
+
+    /// The memory limit in GB: the saved one, else 75% of the computer's memory.
+    pub fn memory_limit_gb(&self) -> u32 {
+        self.settings()
+            .memory_limit_gb
+            .unwrap_or_else(|| memory_policy::default_limit_gb(self.total_memory))
+            .clamp(settings::LIMIT_MIN_GB, self.max_limit_gb())
+    }
+
+    fn limit_bytes(&self) -> i64 {
+        i64::from(self.memory_limit_gb()) * BYTES_PER_GB
+    }
+
+    pub async fn set_memory_limit(&self, app: &AppHandle, gb: u32) {
+        let gb = gb.clamp(settings::LIMIT_MIN_GB, self.max_limit_gb());
+        self.update_settings(|s| Settings {
+            memory_limit_gb: Some(gb),
+            ..s
+        });
+        emit_state(app);
+        self.enforce_memory_limit(app).await;
     }
 
     pub fn is_healthy(&self) -> bool {
@@ -139,6 +178,8 @@ impl Store {
             pulse_enabled: settings.pulse_enabled,
             pulse_minutes: settings.pulse_minutes,
             keep_loaded: settings.keep_loaded.into_iter().collect(),
+            memory_limit_gb: self.memory_limit_gb(),
+            memory_limit_max_gb: self.max_limit_gb(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             update,
             platform: if cfg!(windows) { "windows" } else { "linux" },
@@ -165,8 +206,15 @@ impl Store {
     // MARK: Refresh
 
     pub async fn refresh(&self, app: &AppHandle) {
+        self.refresh_quietly().await;
+        emit_state(app);
+        self.enforce_memory_limit(app).await;
+    }
+
+    /// Reads Bionic's state without telling the windows or acting on it.
+    async fn refresh_quietly(&self) {
         let _guard = self.refresh_lock.lock().await;
-        let running = self.note_bionic_location();
+        let (running, bionic_bytes) = self.note_bionic_location();
         let health = self.client.health(running).await;
         let loaded = if health == BionicHealth::Running {
             self.client.loaded().await.unwrap_or_default()
@@ -196,12 +244,61 @@ impl Store {
                 model.refresh_count += 1;
             }
             model.stats = stats;
+            model.bionic_bytes = bionic_bytes;
         }
+    }
+
+    /// Over the limit: unload extra ":N" copies, then idle unpinned models, oldest first.
+    async fn enforce_memory_limit(&self, app: &AppHandle) {
+        let Ok(_guard) = self.enforce_lock.try_lock() else {
+            return;
+        };
+        let (loaded, bionic_bytes, healthy) = {
+            let model = lock(&self.model);
+            (
+                model.loaded.clone(),
+                model.bionic_bytes,
+                model.health == Some(BionicHealth::Running),
+            )
+        };
+        let limit_gb = self.memory_limit_gb();
+        let plan = memory_policy::unload_plan(
+            &loaded,
+            bionic_bytes,
+            self.limit_bytes(),
+            &self.settings().keep_loaded,
+        );
+        if !healthy || plan.is_empty() {
+            return;
+        }
+        activity_log::write(&format!(
+            "memory: Bionic uses {}, over the {limit_gb} GB limit",
+            gigabytes(bionic_bytes)
+        ));
+        for model in &plan {
+            match self.client.unload(&model.identifier).await {
+                Ok(()) => activity_log::write(&format!(
+                    "memory: unloaded {} ({})",
+                    model.identifier,
+                    gigabytes(model.size_bytes.unwrap_or(0))
+                )),
+                Err(error) => activity_log::write(&format!(
+                    "memory: couldn't unload {}: {error}",
+                    model.identifier
+                )),
+            }
+        }
+        let names: Vec<&str> = plan.iter().map(|m| m.display_name.as_str()).collect();
+        self.set_message(format!(
+            "Bionic went over {limit_gb} GB: unloaded {}.",
+            names.join(", ")
+        ));
+        self.refresh_quietly().await;
         emit_state(app);
     }
 
-    /// True if Bionic is running; remembers where it runs from, for restarts.
-    fn note_bionic_location(&self) -> bool {
+    /// Whether Bionic is running and how much memory it uses; remembers where it runs from.
+    fn note_bionic_location(&self) -> (bool, i64) {
         let snapshot = bionic_app::snapshot(&mut sysinfo::System::new());
         if let Some(path) = snapshot.launch_path {
             if self.settings().bionic_path.as_ref() != Some(&path) {
@@ -211,7 +308,7 @@ impl Store {
                 });
             }
         }
-        !snapshot.roots.is_empty()
+        (!snapshot.roots.is_empty(), snapshot.tree_bytes as i64)
     }
 
     // MARK: Pulse
@@ -238,7 +335,7 @@ impl Store {
     }
 
     pub async fn pulse(&self, app: &AppHandle) {
-        let running = self.note_bionic_location();
+        let (running, _) = self.note_bionic_location();
         let health = self.client.health(running).await;
         let current = if health == BionicHealth::Running {
             self.client.loaded().await.unwrap_or_default()
@@ -302,6 +399,46 @@ impl Store {
     }
 
     pub async fn load(&self, app: &AppHandle, key: &str) {
+        self.refresh_quietly().await;
+        let decision = {
+            let model = lock(&self.model);
+            let size = model
+                .on_disk
+                .iter()
+                .find(|m| m.model_key == key)
+                .and_then(|m| m.size_bytes);
+            memory_policy::load_decision(
+                key,
+                size,
+                &model.loaded,
+                &model.busy_keys,
+                model.bionic_bytes,
+                self.limit_bytes(),
+            )
+        };
+        match decision {
+            LoadDecision::AlreadyLoaded => {
+                activity_log::write(&format!(
+                    "load skipped {key}: a copy is already loaded or loading"
+                ));
+                emit_state(app);
+                return;
+            }
+            LoadDecision::OverLimit { projected_bytes } => {
+                let limit = self.memory_limit_gb();
+                activity_log::write(&format!(
+                    "load refused {key}: {} would pass the {limit} GB limit",
+                    gigabytes(projected_bytes)
+                ));
+                self.set_message(format!(
+                    "Didn't load {key}: Bionic would use {}, over your {limit} GB limit. Eject a model or raise the limit.",
+                    gigabytes(projected_bytes)
+                ));
+                emit_state(app);
+                return;
+            }
+            LoadDecision::Allowed => {}
+        }
         self.mark_busy(key, true);
         emit_state(app);
         match self.client.load(key).await {
@@ -353,6 +490,12 @@ impl Store {
             }
         });
     }
+}
+
+const BYTES_PER_GB: i64 = 1_073_741_824;
+
+fn gigabytes(bytes: i64) -> String {
+    format!("{:.1} GB", bytes as f64 / BYTES_PER_GB as f64)
 }
 
 /// Sends the current state to every open window.

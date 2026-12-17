@@ -106,18 +106,28 @@ function tokenSection(s) {
       stat("Last prompt", last && last.promptTokens !== null ? Format.tokens(last.promptTokens) : "—")));
 }
 
-function memorySection() {
+function setLimit(gb, s) {
+  invoke("set_memory_limit", { gb: Math.min(s.memoryLimitMaxGb, Math.max(2, gb)) });
+}
+
+function memorySection(s) {
   const m = memory;
   const fraction = m ? m.usedFraction : 0;
   return el("section", { class: "card" },
     title("Memory"),
     el("div", { class: "stats" },
-      stat("Bionic + models", m ? Format.bytes(m.bionicBytes) : "—"),
+      stat("Bionic + models", m ? Format.memory(m.bionicBytes) : "—"),
       stat("Computer in use", m ? `${Format.gigabytes(m.usedBytes)} / ${Format.gigabytes(m.totalBytes)}` : "—"),
       stat("Mini Bionic", m ? Format.bytes(m.ownBytes) : "—")),
     el("div", { class: fraction > 0.85 ? "meter high" : "meter", role: "meter", "aria-label": "Memory in use",
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(fraction * 100)) },
-      el("div", { style: `width:${(fraction * 100).toFixed(1)}%` })));
+      el("div", { style: `width:${(fraction * 100).toFixed(1)}%` })),
+    el("div", { class: "switch-row" },
+      el("span", {}, `Keep Bionic under ${s.memoryLimitGb} GB`),
+      el("span", { class: "stepper" },
+        el("button", { "aria-label": "Lower memory limit", disabled: s.memoryLimitGb <= 2, onclick: () => setLimit(s.memoryLimitGb - 1, s) }, "−"),
+        el("button", { "aria-label": "Raise memory limit", disabled: s.memoryLimitGb >= s.memoryLimitMaxGb, onclick: () => setLimit(s.memoryLimitGb + 1, s) }, "+"))),
+    el("div", { class: "caption" }, "Loads that would go over are refused. If Bionic goes over, extra copies and idle models are unloaded, never pinned or working ones."));
 }
 
 function pulseSummary(s) {
@@ -207,7 +217,7 @@ function render() {
   const s = state;
   root.replaceChildren(
     header(s), banner(s) || "",
-    loadedSection(s), diskSection(s), tokenSection(s), memorySection(), pulseSection(s),
+    loadedSection(s), diskSection(s), tokenSection(s), memorySection(s), pulseSection(s),
     actions(s), updateBar(s) || "", footer(s));
   fit();
 }

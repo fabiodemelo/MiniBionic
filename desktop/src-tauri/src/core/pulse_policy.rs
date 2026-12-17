@@ -1,4 +1,5 @@
 //! Decides what a pulse check should do. Pure, so it can be tested without Bionic.
+use super::memory_policy;
 use super::models::LoadedModel;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -51,10 +52,10 @@ impl PulsePolicy {
     ) -> (Vec<PulseAction>, PulseState) {
         match health {
             BionicHealth::Running => {
-                let present: BTreeSet<&str> = loaded.iter().map(|m| m.model_key.as_str()).collect();
+                // A ":N" copy counts as loaded, so a pinned model is never loaded twice.
                 let missing = keep_loaded
                     .iter()
-                    .filter(|key| !present.contains(key.as_str()))
+                    .filter(|key| !memory_policy::is_loaded(key, loaded))
                     .map(|key| PulseAction::LoadModel(key.clone()))
                     .collect();
                 (
@@ -127,6 +128,7 @@ mod tests {
             queued: 0,
             engine: None,
             quantization_name: None,
+            last_used_time: None,
             activity_label: "Idle".into(),
             busy: false,
         }
@@ -243,5 +245,22 @@ mod tests {
             now(),
         );
         assert!(!actions.contains(&PulseAction::LoadModel("a".into())));
+    }
+
+    #[test]
+    fn a_pinned_model_loaded_as_a_copy_is_not_loaded_again() {
+        let copy = LoadedModel {
+            model_key: "other-key".into(),
+            identifier: "qwen:2".into(),
+            ..loaded("qwen")
+        };
+        let (actions, _) = PulsePolicy::default().decide(
+            BionicHealth::Running,
+            &[copy],
+            &keep(&["qwen"]),
+            PulseState::default(),
+            now(),
+        );
+        assert!(actions.is_empty());
     }
 }

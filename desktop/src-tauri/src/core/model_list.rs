@@ -37,6 +37,7 @@ struct Row {
     engine: Option<String>,
     params_string: Option<String>,
     quantization: Option<Quantization>,
+    last_used_time: Option<i64>,
 }
 
 pub fn decode_loaded(text: &str) -> Result<Vec<LoadedModel>, DecodeError> {
@@ -56,6 +57,7 @@ pub fn decode_loaded(text: &str) -> Result<Vec<LoadedModel>, DecodeError> {
                 queued: row.queued.unwrap_or(0),
                 engine: row.engine,
                 quantization_name: row.quantization.and_then(|q| q.name),
+                last_used_time: row.last_used_time,
             }
         })
         .collect())

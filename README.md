@@ -37,10 +37,11 @@ Mini Bionic uses Bionic's `lms` command (installed with Bionic at `~/.lmstudio/b
 - **My models:** the models on disk. Load one, or pin it so the pulse check reloads it if it drops.
 - **Tokens today:** tokens written, last reply, speed and last prompt, read from Bionic's server logs.
 - **Memory:** live memory used by Bionic and its models, by the whole Mac, and by Mini Bionic itself.
+- **Memory limit** ("Keep Bionic under N GB", default 75% of your memory): a load that would go over is refused with the reason. If Bionic goes over anyway, Mini Bionic unloads extra copies of a model first, then idle models, least recently used first. It never unloads a pinned model or one that's working.
 - **Pulse check** (every N minutes, default 5):
   - starts Bionic if it's closed
   - restarts it after 2 failed checks in a row, at most once every 3 minutes
-  - reloads pinned models
+  - reloads pinned models, and never loads a second copy of one that's already loaded or still loading
   - logs every restart to `~/Library/Logs/MiniBionic.log` (Windows: `%LOCALAPPDATA%\com.demelos.minibionic\logs\MiniBionic.log`, Linux: `~/.local/share/com.demelos.minibionic/logs/MiniBionic.log`)
 - **Updates:** when a newer release is published here, an "Update available" bar appears at the bottom of the panel. **Update now** shows each step (download, signature check, install, reopen) in a progress window. It downloads the update, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it. On Windows and Linux it checks the download against the Mini Bionic update key built into the app before installing it.
 
@@ -124,6 +125,12 @@ In Bionic. Mini Bionic shows the models and can load, reload or eject them, but 
 
 **How do updates work?**
 When a new version is published here, an "Update available" bar appears at the bottom of the panel. **Update now** downloads it, checks that it is signed by demelos LLC and notarized by Apple, replaces the app and reopens it. A download that fails either check is not installed.
+
+**Bionic crashed my computer by running out of memory. What can I do?**
+Set **Keep Bionic under N GB** in the panel's Memory section. The default is 75% of your memory: on a 128 GB Mac that's 96 GB. Mini Bionic refuses loads (yours and the pulse check's) that would take Bionic over the limit, and unloads idle models, extra copies first, when Bionic goes over. Pinned models and models that are generating are never unloaded. Each unload is written to the log. On Windows and Linux the limit counts Bionic's memory in RAM; memory on a separate graphics card isn't counted.
+
+**Why did I have two copies of the same model loaded?**
+Bionic names extra copies `model:2`, `model:3`. Older versions of Mini Bionic could load a pinned model again while an earlier load was still running. Since 1.2.1 it never loads a model that already has a copy loaded or loading, and it unloads extra copies first when Bionic is over the memory limit.
 
 ## Build from source
 

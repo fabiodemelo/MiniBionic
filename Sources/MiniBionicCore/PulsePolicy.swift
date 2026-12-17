@@ -38,8 +38,8 @@ public struct PulsePolicy: Sendable {
     ) -> (actions: [PulseAction], state: PulseState) {
         switch health {
         case .running:
-            let present = Set(loaded.map(\.modelKey))
-            let missing = keepLoaded.subtracting(present).sorted().map(PulseAction.loadModel)
+            // A ":N" copy counts as loaded, so a pinned model is never loaded twice.
+            let missing = keepLoaded.filter { !MemoryPolicy.isLoaded($0, in: loaded) }.sorted().map(PulseAction.loadModel)
             return (missing, PulseState(consecutiveFailures: 0, lastRestart: state.lastRestart))
         case .appNotRunning:
             return restartIfAllowed(state: PulseState(consecutiveFailures: 0, lastRestart: state.lastRestart), now: now)
