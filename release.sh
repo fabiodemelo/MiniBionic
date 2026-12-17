@@ -57,6 +57,8 @@ hdiutil create -volname "Mini Bionic" -srcfolder $STAGE -ov -format UDZO "$DMG" 
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 notarize "$DMG"
 xcrun stapler staple "$DMG"
+# Remove the staging copy so Spotlight never offers a second Mini Bionic to open.
+rm -rf "$STAGE"
 spctl --assess --type open --context context:primary-signature --verbose "$DMG"
 spctl --assess --type execute --verbose "$APP"
 

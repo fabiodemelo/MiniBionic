@@ -58,6 +58,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        Task {
+            guard await SingleInstance.claim() else {
+                ActivityLog.write("another Mini Bionic is running: this copy quits")
+                NSApplication.shared.terminate(nil)
+                return
+            }
+            startMenuBar()
+        }
+    }
+
+    private func startMenuBar() {
+        SingleInstance.onSecondLaunch { [weak self] in
+            guard let self, self.statusItem != nil, !self.popover.isShown else { return }
+            self.togglePanel()
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.action = #selector(togglePanel)
         statusItem.button?.target = self
