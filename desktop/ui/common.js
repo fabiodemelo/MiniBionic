@@ -70,6 +70,10 @@ const Format = {
   gigabytes(value) {
     return `${(value / 1073741824).toFixed(0)} GB`;
   },
+  // Memory in the same GB as the computer's RAM size and the memory limit (1 GB = 1024³ bytes).
+  memory(value) {
+    return `${(value / 1073741824).toFixed(1)} GB`;
+  },
   tokens(value) {
     return value >= 1000 ? `${(value / 1000).toFixed(1)}K` : String(value);
   },

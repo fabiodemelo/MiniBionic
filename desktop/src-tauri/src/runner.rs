@@ -1,4 +1,5 @@
 //! Runs a command, collects stdout and stderr together, and kills it after a timeout.
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -23,12 +24,17 @@ pub fn command(program: &Path) -> Command {
     cmd
 }
 
+/// `env` is added on top of the app's own environment.
 pub async fn run(
     program: &Path,
     args: &[&str],
+    env: &[(&str, &OsStr)],
     timeout: Duration,
 ) -> Result<CommandResult, String> {
-    let child = command(program).args(args).output();
+    let child = command(program)
+        .args(args)
+        .envs(env.iter().copied())
+        .output();
     match tokio::time::timeout(timeout, child).await {
         Err(_) => Err(format!(
             "{} {} took too long",
@@ -52,4 +58,23 @@ fn display_name(program: &Path) -> String {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn passes_extra_environment_values_to_the_command() {
+        let result = run(
+            Path::new("/usr/bin/env"),
+            &[],
+            &[("MINI_BIONIC_TEST", OsStr::new("yes"))],
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
+        assert!(result.success);
+        assert!(result.output.contains("MINI_BIONIC_TEST=yes"));
+    }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "mini-bionic"
-version = "1.2.0"
+version = "1.2.1"
 description = "Tray companion for Bionic, LM Studio's agent app"
 authors = ["demelos LLC"]
 license = "MIT"

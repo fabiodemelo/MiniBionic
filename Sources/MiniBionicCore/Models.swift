@@ -44,13 +44,15 @@ public struct LoadedModel: Identifiable, Equatable, Sendable {
     public let queued: Int
     public let engine: String?
     public let quantizationName: String?
+    /// When Bionic last used it, in milliseconds since 1970 (nil if never).
+    public let lastUsedTime: Int64?
 
     public var id: String { identifier }
 
     public init(
         modelKey: String, displayName: String, identifier: String, sizeBytes: Int64? = nil,
         contextLength: Int? = nil, activity: ModelActivity = .idle, queued: Int = 0,
-        engine: String? = nil, quantizationName: String? = nil
+        engine: String? = nil, quantizationName: String? = nil, lastUsedTime: Int64? = nil
     ) {
         self.modelKey = modelKey
         self.displayName = displayName
@@ -61,6 +63,7 @@ public struct LoadedModel: Identifiable, Equatable, Sendable {
         self.queued = queued
         self.engine = engine
         self.quantizationName = quantizationName
+        self.lastUsedTime = lastUsedTime
     }
 }
 

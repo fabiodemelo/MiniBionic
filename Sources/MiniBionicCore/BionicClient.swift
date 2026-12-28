@@ -11,15 +11,22 @@ public struct CommandResult: Equatable, Sendable {
 }
 
 public protocol CommandRunning: Sendable {
-    func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) async throws -> CommandResult
+    /// `environment` is added on top of the app's own.
+    func run(
+        _ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval
+    ) async throws -> CommandResult
 }
 
 /// Talks to Bionic through its `lms` command-line tool.
 public struct BionicClient: Sendable {
     public enum CommandError: Error, Equatable, LocalizedError {
         case failed(String)
+        case notRunning
         public var errorDescription: String? {
-            switch self { case .failed(let message): message }
+            switch self {
+            case .failed(let message): message
+            case .notRunning: "Bionic isn't running."
+            }
         }
     }
 
@@ -28,15 +35,37 @@ public struct BionicClient: Sendable {
     public static let logRoot = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".lmstudio/apps/bionic/server-logs")
 
+    /// With this set, `lms` only connects to the server the file names. Without it, `lms`
+    /// starts Bionic when it's closed, so a status check would undo the user quitting it.
+    private static let serverInfoVariable = "LMS_API_SERVER_INFO_PATH"
+    private static let cannotConnect = "Failed to connect using"
+
     private static let quickTimeout: TimeInterval = 20
     private static let loadTimeout: TimeInterval = 600
 
     let lmsPath: String
     let runner: CommandRunning
+    let serverInfoPath: @Sendable () -> String
 
-    public init(lmsPath: String = BionicClient.defaultLMSPath, runner: CommandRunning = ProcessRunner()) {
+    public init(
+        lmsPath: String = BionicClient.defaultLMSPath,
+        runner: CommandRunning = ProcessRunner(),
+        serverInfoPath: @escaping @Sendable () -> String = { BionicClient.serverInfoPath() }
+    ) {
         self.lmsPath = lmsPath
         self.runner = runner
+        self.serverInfoPath = serverInfoPath
+    }
+
+    /// Where Bionic writes its server's port while it runs. Older versions used the folder
+    /// shared with LM Studio.
+    public static func serverInfoPath(
+        home: String = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".lmstudio").path,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> String {
+        let own = home + "/apps/bionic/.internal/http-server.json"
+        let shared = home + "/.internal/http-server.json"
+        return !fileExists(own) && fileExists(shared) ? shared : own
     }
 
     public func health(appRunning: Bool) async -> BionicHealth {
@@ -69,8 +98,10 @@ public struct BionicClient: Sendable {
     private let logTail = LogTail()
 
     private func lms(_ arguments: [String], timeout: TimeInterval) async throws -> String {
-        let result = try await runner.run(lmsPath, arguments, timeout: timeout)
+        let result = try await runner.run(
+            lmsPath, arguments, environment: [Self.serverInfoVariable: serverInfoPath()], timeout: timeout)
         guard result.status == 0 else {
+            if result.output.contains(Self.cannotConnect) { throw CommandError.notRunning }
             let message = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
             throw CommandError.failed(message.isEmpty ? "lms \(arguments.first ?? "") failed" : message)
         }

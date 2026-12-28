@@ -250,6 +250,7 @@ async fn ask_to_quit(roots: &[u32]) {
         let _ = runner::run(
             Path::new("taskkill"),
             &["/PID", &pid, "/T"],
+            &[],
             Duration::from_secs(10),
         )
         .await;
@@ -261,6 +262,7 @@ async fn force_quit() {
     let _ = runner::run(
         Path::new("taskkill"),
         &["/IM", "Bionic.exe", "/T", "/F"],
+        &[],
         Duration::from_secs(10),
     )
     .await;

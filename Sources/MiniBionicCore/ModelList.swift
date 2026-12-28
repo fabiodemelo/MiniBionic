@@ -20,6 +20,7 @@ public enum ModelList {
         let engine: String?
         let paramsString: String?
         let quantization: Quantization?
+        let lastUsedTime: Int64?
     }
 
     public static func decodeLoaded(_ text: String) throws -> [LoadedModel] {
@@ -33,7 +34,8 @@ public enum ModelList {
                 activity: ModelActivity(raw: row.status),
                 queued: row.queued ?? 0,
                 engine: row.engine,
-                quantizationName: row.quantization?.name
+                quantizationName: row.quantization?.name,
+                lastUsedTime: row.lastUsedTime
             )
         }
     }

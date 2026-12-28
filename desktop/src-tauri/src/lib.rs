@@ -64,6 +64,7 @@ pub fn run() {
             commands::reload_model,
             commands::toggle_pin,
             commands::set_pulse,
+            commands::set_memory_limit,
             commands::dismiss_message,
             commands::get_memory,
             commands::get_launch_at_login,

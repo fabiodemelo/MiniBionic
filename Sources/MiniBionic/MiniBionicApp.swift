@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             paintPopoverBackground()
+            store.loginItem.refresh()
             Task { await store.refresh() }
         }
     }

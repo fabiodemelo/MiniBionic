@@ -99,6 +99,16 @@ pub fn set_pulse(app: AppHandle, store: State<'_, Store>, enabled: bool, minutes
 }
 
 #[tauri::command]
+pub async fn set_memory_limit(
+    app: AppHandle,
+    store: State<'_, Store>,
+    gb: u32,
+) -> Result<(), String> {
+    store.set_memory_limit(&app, gb).await;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn dismiss_message(app: AppHandle, store: State<'_, Store>) {
     store.dismiss_message();
     emit_state(&app);
