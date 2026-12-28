@@ -5,11 +5,16 @@ use crate::core::model_list;
 use crate::core::models::{DiskModel, LoadedModel};
 use crate::core::pulse_policy::BionicHealth;
 use crate::runner;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const QUICK_TIMEOUT: Duration = Duration::from_secs(20);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// With this set, `lms` only connects to the server the file names. Without it, `lms`
+/// starts Bionic when it's closed, so a status check would undo the user quitting it.
+const SERVER_INFO_VARIABLE: &str = "LMS_API_SERVER_INFO_PATH";
+const CANNOT_CONNECT: &str = "Failed to connect using";
 
 pub struct BionicClient {
     log_tail: LogTail,
@@ -30,6 +35,19 @@ pub fn log_root() -> PathBuf {
         .join("apps")
         .join("bionic")
         .join("server-logs")
+}
+
+/// Where Bionic writes its server's port while it runs. Older versions used the folder
+/// shared with LM Studio.
+fn server_info_path(home: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    let file = Path::new(".internal").join("http-server.json");
+    let own = home.join("apps").join("bionic").join(&file);
+    let shared = home.join(&file);
+    if !exists(&own) && exists(&shared) {
+        shared
+    } else {
+        own
+    }
 }
 
 impl BionicClient {
@@ -85,14 +103,44 @@ async fn lms(args: &[&str], timeout: Duration) -> Result<String, String> {
     if !path.exists() {
         return Err(format!("Bionic's lms tool isn't at {}", path.display()));
     }
-    let result = runner::run(&path, args, timeout).await?;
+    let server_info = server_info_path(&lmstudio_home(), Path::exists);
+    let env = [(SERVER_INFO_VARIABLE, server_info.as_os_str())];
+    let result = runner::run(&path, args, &env, timeout).await?;
     if result.success {
         return Ok(result.output);
     }
-    let message = result.output.trim();
-    Err(if message.is_empty() {
-        format!("lms {} failed", args[0])
+    Err(failure_message(args[0], result.output.trim()))
+}
+
+fn failure_message(command: &str, output: &str) -> String {
+    if output.contains(CANNOT_CONNECT) {
+        "Bionic isn't running.".to_string()
+    } else if output.is_empty() {
+        format!("lms {command} failed")
     } else {
-        message.to_string()
-    })
+        output.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_bionics_own_server_file_and_the_shared_one_only_when_missing() {
+        let home = Path::new("home");
+        let own = home.join("apps/bionic/.internal/http-server.json");
+        let shared = home.join(".internal/http-server.json");
+        assert_eq!(server_info_path(home, |_| true), own);
+        assert_eq!(server_info_path(home, |p| p == shared), shared);
+        assert_eq!(server_info_path(home, |_| false), own);
+    }
+
+    #[test]
+    fn a_closed_bionic_gives_a_plain_message() {
+        let output = "Error: Failed to connect using /x/http-server.json.";
+        assert_eq!(failure_message("load", output), "Bionic isn't running.");
+        assert_eq!(failure_message("load", ""), "lms load failed");
+        assert_eq!(failure_message("load", "no memory"), "no memory");
+    }
 }

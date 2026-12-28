@@ -31,6 +31,7 @@ final class Store {
     private var enforcing = false
 
     private let client = BionicClient()
+    let loginItem = LoginItem(service: SystemLoginItem())
     private let policy = PulsePolicy()
     private var pulseState = PulseState()
     private var pulseTask: Task<Void, Never>?
@@ -64,10 +65,10 @@ final class Store {
     var isBusy: Bool { loaded.contains { $0.activity.isBusy } }
 
     var launchAtLogin: Bool {
-        get { SMAppService.mainApp.status == .enabled }
+        get { loginItem.isEnabled }
         set {
             do {
-                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                try loginItem.set(newValue)
             } catch {
                 message = "Couldn't change Open at Login: \(error.localizedDescription)"
             }
@@ -236,6 +237,13 @@ final class Store {
         defaults.set(keepLoaded.sorted(), forKey: "keepLoaded")
         defaults.set(memoryLimitGB, forKey: "memoryLimitGB")
     }
+}
+
+/// The real login item, kept by macOS.
+struct SystemLoginItem: LoginItemService {
+    var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
+    func register() throws { try SMAppService.mainApp.register() }
+    func unregister() throws { try SMAppService.mainApp.unregister() }
 }
 
 /// Appends to ~/Library/Logs/MiniBionic.log so restarts can be checked later.

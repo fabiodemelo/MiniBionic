@@ -4,7 +4,9 @@ import Foundation
 public struct ProcessRunner: CommandRunning {
     public init() {}
 
-    public func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) async throws -> CommandResult {
+    public func run(
+        _ executable: String, _ arguments: [String], environment: [String: String] = [:], timeout: TimeInterval
+    ) async throws -> CommandResult {
         try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             let pipe = Pipe()
@@ -12,7 +14,7 @@ public struct ProcessRunner: CommandRunning {
             process.arguments = arguments
             process.standardOutput = pipe
             process.standardError = pipe
-            process.environment = Self.environment()
+            process.environment = Self.environment(adding: environment)
 
             let collector = OutputCollector()
             pipe.fileHandleForReading.readabilityHandler = { handle in
@@ -36,11 +38,11 @@ public struct ProcessRunner: CommandRunning {
     }
 
     /// Apps started from Finder get a bare PATH; `lms` is a Node script and needs `node`-free PATH basics only.
-    private static func environment() -> [String: String] {
+    private static func environment(adding extra: [String: String]) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:" + (env["PATH"] ?? "")
         env["NO_COLOR"] = "1"
-        return env
+        return env.merging(extra) { _, new in new }
     }
 }
 

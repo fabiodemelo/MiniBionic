@@ -117,6 +117,9 @@ Updates: **Update now** replaces the AppImage in place. For the .deb it asks for
 **Do I have to keep the Bionic app open?**
 Bionic has to be *running*, but its window doesn't need to be open. Bionic is the engine: it loads the models and runs the local server your other apps talk to, so if Bionic quits, those apps lose their models. Its window can stay closed; Bionic keeps running in the background with its own menu bar icon. Mini Bionic doesn't need the window either, and if Bionic quits, the pulse check starts it again, hidden, without popping its window in front of you.
 
+**How do I close Bionic and keep it closed?**
+Turn off **Pulse check** in the panel, then quit Bionic. Since 1.2.1, Mini Bionic's status checks never start Bionic: with the pulse check off, it stays closed until you open it. Running Bionic's `lms` command in a terminal still starts it.
+
 **Does Mini Bionic send anything anywhere?**
 No. It reads Bionic's status on your computer. The only network call is a check of this repository's latest release, every 6 hours, for the update bar.
 
